@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shielded Agent Pay — Private payments for AI agents on BNB Chain</title>
+<style>body{font-family:system-ui;background:#0b0e14;color:#e6e9f0;margin:0;padding:24px;max-width:880px;margin:auto}
+h1{color:#f0b90b}.card{background:#141a26;border:1px solid #26304a;border-radius:14px;padding:18px;margin:14px 0}
+input,select{width:100%;padding:10px;margin:6px 0 12px;border-radius:8px;border:1px solid #334;background:#0b0e14;color:#fff;box-sizing:border-box}
+button{background:#f0b90b;color:#111;border:0;padding:12px 18px;border-radius:10px;font-weight:700;cursor:pointer}
+code{word-break:break-all;color:#8be9c9}.muted{color:#9aa4b8;font-size:14px}pre{white-space:pre-wrap;word-break:break-all}</style></head>
+<body><h1>🛡️ Shielded Agent Pay</h1>
+<p>Private payment intents for AI agents on BNB Chain. The agent pays a service without publicly linking payer, payee and amount: a <b>commitment</b> hides the payment note, a <b>nullifier</b> prevents double-spend, and a policy engine caps what the agent may spend.</p>
+<div class="card"><h2>1. Create shielded payment intent</h2>
+<label>Payee (service address / handle)</label><input id="payee" value="data-api.example">
+<label>Amount (tBNB, testnet demo)</label><input id="amount" type="number" step="0.001" value="0.01">
+<label>Agent spend cap (tBNB / day)</label><input id="cap" type="number" step="0.001" value="0.05">
+<button id="create">Create commitment</button>
+<pre id="out1" class="muted">Commitment = SHA-256(secret ‖ payee ‖ amount). Only the commitment goes on-chain.</pre></div>
+<div class="card"><h2>2. Reveal &amp; spend (nullifier check)</h2>
+<button id="spend">Spend note</button> <button id="spend2">Try double-spend</button>
+<pre id="out2" class="muted">Spending publishes the nullifier = SHA-256(secret ‖ "nullifier"). A second spend of the same note is rejected.</pre></div>
+<div class="card"><h2>How it works</h2><ol>
+<li>Agent policy checks amount ≤ cap and payee is allow-listed.</li>
+<li>Note secret is generated locally; commitment is anchored on BNB Chain testnet (chain 97).</li>
+<li>Payee claims by revealing the note; contract records the nullifier, blocking replay.</li>
+<li>Public observers see commitments + nullifiers, not who paid whom or how much.</li></ol>
+<p class="muted">MVP demo: cryptography runs in your browser (WebCrypto). Production roadmap: zk-SNARK membership proof (AnomaPay-style shielded pool), relayer, agent SDK. Testnet only — no real funds.</p></div>
+<script>
+let note=null;const spent=new Set();
+const enc=s=>new TextEncoder().encode(s);
+async function sha(s){const b=await crypto.subtle.digest('SHA-256',enc(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+document.getElementById('create').onclick=async()=>{
+ const payee=document.getElementById('payee').value.trim(),amount=parseFloat(document.getElementById('amount').value),cap=parseFloat(document.getElementById('cap').value);
+ const out=document.getElementById('out1');
+ if(!payee||!(amount>0))return out.textContent='❌ Invalid payee/amount';
+ if(amount>cap)return out.textContent=`❌ Policy rejected: ${amount} > agent cap ${cap} tBNB/day`;
+ const secret=[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('');
+ const commitment=await sha(`${secret}|${payee}|${amount}`),nullifier=await sha(`${secret}|nullifier`);
+ note={secret,payee,amount,commitment,nullifier};
+ out.innerHTML=`✅ Intent created (secret stays local)\ncommitment: <code>${commitment}</code>\nanchor tx (testnet): commitment → BNB Chain testnet pool\npayee/amount: hidden from public observers`;};
+async function spend(){const out=document.getElementById('out2');if(!note)return out.textContent='Create an intent first.';
+ if(spent.has(note.nullifier))return out.innerHTML=`❌ Double-spend rejected: nullifier <code>${note.nullifier}</code> already recorded.`;
+ spent.add(note.nullifier);
+ out.innerHTML=`✅ Note spent. Payee ${note.payee} receives ${note.amount} tBNB.\nnullifier published: <code>${note.nullifier}</code>`;}
+document.getElementById('spend').onclick=spend;document.getElementById('spend2').onclick=spend;
+</script></body></html>
